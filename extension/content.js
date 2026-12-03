@@ -145,12 +145,13 @@
     const words = text.replace(/https?:\/\/\S+|www\.\S+|(?:^|\s)[@#]\S+/gi, "");
     if ((words.match(/\p{L}/gu)?.length ?? 0) < 2) return false;
     if (!/\p{Script=Han}/u.test(words)) return true;
+    // An auto-detected language tag cannot disambiguate text made only of Han characters.
+    if (/^[\p{Script=Han}\P{L}]+$/u.test(words)) return false;
 
     const languageNode = element.closest("[lang]");
     const scoped = languageNode === element || languageNode?.matches(CONTENT_LANGUAGE);
     const lang = scoped ? languageNode.lang : "";
     if (/^(?:zh|yue|cmn)(?:-|$)/i.test(lang)) return false;
-    if (/^(?:ja|ko)(?:-|$)/i.test(lang)) return true;
 
     // Quoted material need not be in the same language as the text around it.
     const unquoted = words.replace(/“[^”]*”|"[^"]*"|「[^」]*」|『[^』]*』|《[^》]*》/gu, " ");
@@ -158,7 +159,7 @@
     const han = prose.match(/\p{Script=Han}/gu)?.length ?? 0;
     const kanaOrHangul = /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu;
     const phonetic = prose.match(kanaOrHangul)?.length ?? 0;
-    if (phonetic && phonetic * 4 >= han) return true;
+    if (phonetic && (phonetic * 4 >= han || /^(?:ja|ko)(?:-|$)/i.test(lang))) return true;
 
     const otherWords = prose
       .replace(/\p{Script=Han}/gu, " ")
