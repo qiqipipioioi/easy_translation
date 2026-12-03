@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>轻译</title>
+  <link rel="stylesheet" href="popup.css">
+  <script src="settings.js" defer></script>
+  <script src="popup.js" defer></script>
+</head>
+<body>
+  <header>
+    <img src="icons/48.png" alt="" width="34" height="34">
+    <div class="identity">
+      <h1>轻译</h1>
+      <p>X 和 Reddit 本地翻译</p>
+    </div>
+    <label class="toggle" title="自动翻译">
+      <input type="checkbox" id="enabled" aria-label="自动翻译">
+      <span aria-hidden="true"></span>
+    </label>
+  </header>
+  <form id="config">
+    <label for="endpoint">本地接口</label>
+    <div class="connection">
+      <input id="endpoint" type="url" required spellcheck="false" autocomplete="off">
+      <button id="discover" type="button">读取模型</button>
+    </div>
+    <label for="model">翻译模型</label>
+    <select id="model"><option value="">请先读取模型</option></select>
+    <button class="save" type="submit">保存设置</button>
+    <p id="status" role="status"></p>
+  </form>
+</body>
+</html>

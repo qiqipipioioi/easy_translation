@@ -1,0 +1,22 @@
+[data-dieyi-translation] {
+  display: block !important;
+  box-sizing: border-box;
+  max-width: 100%;
+  min-width: 0;
+  margin: 0.35em 0 0.45em;
+  padding: 0.05em 0 0.05em 0.65em;
+  border-inline-start: 2px solid #6278d4;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: none;
+  text-align: start;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  unicode-bidi: isolate;
+}
+
+[data-dieyi-translation]::highlight(qingyi-unrevealed) {
+  color: transparent;
+  text-shadow: none;
+}
