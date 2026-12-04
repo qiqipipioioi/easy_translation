@@ -1,17 +1,21 @@
 # 轻译
 
-轻译是一款 macOS Safari 网页扩展。它在 X 的帖子、回复和文章正文，以及 Reddit 的标题、正文和评论下方显示简体中文。译文沿用原文排版，用细蓝线标记，原文和原有链接留在页面里。
+轻译是一款 macOS Safari 网页扩展。它用本地模型在外文下方显示简体中文，适配 X 的帖子、回复和文章，Reddit 的标题、正文和评论，以及按网站开启的普通网页正文。译文沿用原文排版，用细蓝线标记，原文和原有链接留在页面里。
 
 ## 安装与使用
 
 1. 在 Safari「设置 → 高级」勾选「显示网页开发者功能」。
 2. 在「设置 → 开发者」点「添加临时扩展」，选择本项目的 `extension` 文件夹或 [Safari 安装包](dist/轻译-Safari.zip)，按 Safari 提示确认。
 3. 在 LM Studio 的 Developer 页面启动本机 API 服务，选择已下载的文本模型。弹窗中的默认地址是 `http://127.0.0.1:1234/v1`。
-4. 点击 Safari 工具栏的「轻译」，读取模型、选择模型并保存。在 X 或 Reddit 上允许轻译访问网站，刷新已打开的页面。工具栏开关可以随时暂停并收起译文。
+4. 点击 Safari 工具栏的「轻译」，读取模型、选择模型并保存。打开要翻译的网站，再从弹窗编辑「在当前网站翻译」。如果 Safari 提示访问权限，请允许访问当前网站。
 
 本地服务需提供 `GET /v1/models` 和 `POST /v1/chat/completions`，目前支持无需 API 密钥的配置。使用 Ollama 时可填 `http://127.0.0.1:11434/v1` 并选择已下载的模型。建议使用小型翻译模型或关闭通用模型的思考模式。若 Safari 提示授权本机服务地址，请允许相应访问。
 
 Safari 退出或临时扩展装满 24 小时后，需要重新加载扩展。需要签名分发时，可用完整 Xcode 的 `xcrun safari-web-extension-packager extension --macos-only` 生成工程。 [Safari 临时安装](https://developer.apple.com/documentation/safariservices/running-your-safari-web-extension) · [Safari 打包](https://developer.apple.com/documentation/safariservices/packaging-a-web-extension-for-safari) · [LM Studio 本地服务](https://lmstudio.ai/docs/developer/core/server)
+
+## 按网站开关
+
+X 和 Reddit 默认开启。其他网站默认关闭，在相应网站开启后，轻译只请求该站的访问权限并翻译标题、段落和列表正文。每个网站的设置独立保存。关闭当前网站会收起本站的译文，弹窗顶部的总开关可以暂停所有网站。
 
 ## 页面开销和数据范围
 

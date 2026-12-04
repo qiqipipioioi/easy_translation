@@ -13,13 +13,23 @@
     <img src="icons/48.png" alt="" width="34" height="34">
     <div class="identity">
       <h1>轻译</h1>
-      <p>X 和 Reddit 本地翻译</p>
+      <p>自动翻译总开关</p>
     </div>
-    <label class="toggle" title="自动翻译">
-      <input type="checkbox" id="enabled" aria-label="自动翻译">
+    <label class="toggle" title="自动翻译总开关">
+      <input type="checkbox" id="enabled" aria-label="自动翻译总开关">
       <span aria-hidden="true"></span>
     </label>
   </header>
+  <div class="site-row">
+    <div>
+      <p id="site-label">在当前网站翻译</p>
+      <p id="site-domain">正在识别网站…</p>
+    </div>
+    <label class="toggle">
+      <input type="checkbox" role="switch" id="site-enabled" aria-labelledby="site-label site-domain" disabled>
+      <span aria-hidden="true"></span>
+    </label>
+  </div>
   <form id="config">
     <label for="endpoint">本地接口</label>
     <div class="connection">

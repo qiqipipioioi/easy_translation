@@ -47,6 +47,17 @@ header {
 h1, p { margin: 0; }
 h1 { font-size: 17px; line-height: 1.3; }
 .identity p, #status { color: var(--muted); font-size: 12px; }
+.site-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+#site-label { font-weight: 600; }
+#site-domain { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 #status { min-height: 1.5em; overflow-wrap: anywhere; }
 #status[data-error] { color: var(--error); }
 
@@ -102,4 +113,6 @@ button:disabled { opacity: 0.65; cursor: default; }
 }
 .toggle input:checked + span { background: var(--accent); }
 .toggle input:checked + span::after { transform: translate(17px, 3px); }
+.toggle input:disabled { cursor: default; }
+.toggle input:disabled + span { opacity: 0.55; }
 :focus-visible, .toggle input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }

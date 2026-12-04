@@ -1,15 +1,19 @@
 ﻿const cache = new Map();
 const CACHE_LIMIT = 384;
 const HAN = /\p{Script=Han}/u;
+const CONTENT_FILES = ["settings.js", "reveal.js", "content.js"];
+let settings = {};
 let config = DEFAULT_CONFIG;
 let ready;
 let active;
 let failure;
 let failures = 0;
+let siteUpdates = Promise.resolve();
 
 function init() {
-  ready ??= browser.storage.local.get("config").then(({ config: stored }) => {
-    config = readConfig(stored);
+  ready ??= browser.storage.local.get(null).then((stored) => {
+    settings = { ...stored, ...settings };
+    config = readConfig(settings.config);
   }).catch((error) => {
     ready = undefined;
     throw error;
@@ -17,8 +21,19 @@ function init() {
   return ready;
 }
 
+function stopDisabledRequests() {
+  if (active && [...active.sites.values()].every((site) => !siteIsEnabled(site, settings[site.key]))) {
+    active.controller.abort();
+  }
+}
+
 browser.storage.onChanged.addListener((changes, area) => {
-  if (area !== "local" || !changes.config) return;
+  if (area !== "local") return;
+  for (const [key, change] of Object.entries(changes)) {
+    if (key === "config" || key.startsWith(SITE_SETTING_PREFIX)) settings[key] = change.newValue;
+  }
+  stopDisabledRequests();
+  if (!changes.config) return;
   const next = readConfig(changes.config.newValue);
   const modelChanged = next.endpoint !== config.endpoint || next.model !== config.model;
   if (modelChanged || next.enabled !== config.enabled) active?.controller.abort();
@@ -92,9 +107,11 @@ async function translate(source, settings, signal) {
   return translation;
 }
 
-async function handleTranslation(source) {
+async function handleTranslation(source, site) {
   await init();
-  if (!config.enabled || !localModel(config.model)) return { retry: false };
+  if (!config.enabled || !localModel(config.model) || !siteIsEnabled(site, settings[site.key])) {
+    return { retry: false };
+  }
   if (typeof source !== "string" || !source.trim() || source.length > MAX_CHARS) return { retry: false };
 
   if (cache.has(source)) {
@@ -103,7 +120,10 @@ async function handleTranslation(source) {
     cache.set(source, translation);
     return { translation };
   }
-  if (active?.source === source && !active.controller.signal.aborted) return active.result;
+  if (active?.source === source && !active.controller.signal.aborted) {
+    active.sites.set(site.key, site);
+    return active.result;
+  }
   if (failure?.until > Date.now()) return { retry: failure.until - Date.now() };
   if (active) return { retry: 650 };
 
@@ -126,25 +146,92 @@ async function handleTranslation(source) {
     clearTimeout(timer);
     active = undefined;
   });
-  active = { source, controller, result };
+  active = { source, controller, result, sites: new Map([[site.key, site]]) };
   return result;
 }
 
-function isSupportedPage(url) {
-  if (!url) return false;
-  const { protocol, hostname } = new URL(url);
-  return protocol === "https:" &&
-    (hostname === "x.com" || hostname === "www.x.com" ||
-      hostname === "reddit.com" || hostname.endsWith(".reddit.com"));
+function scriptForSite(site) {
+  return {
+    id: "website-" + encodeURIComponent(site.origin),
+    matches: [site.pattern],
+    js: CONTENT_FILES,
+    css: ["content.css"],
+    runAt: "document_idle",
+    persistAcrossSessions: true,
+  };
 }
+
+function queueSiteUpdate(operation) {
+  const update = siteUpdates.then(operation);
+  siteUpdates = update.catch(() => {});
+  return update;
+}
+
+async function activateTab(site, tabId) {
+  try {
+    const tab = await browser.tabs.get(tabId);
+    if (siteForURL(tab.url)?.key !== site.key) return false;
+    const alreadyInjected = await browser.tabs.sendMessage(tabId, { type: "content-ready" }).catch(() => false);
+    if (alreadyInjected) return true;
+    const target = { tabId };
+    await browser.scripting.insertCSS({ target, files: ["content.css"] });
+    await browser.scripting.executeScript({ target, files: CONTENT_FILES });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function setSiteEnabled({ origin, tabId, enabled }) {
+  const site = siteForURL(origin);
+  if (!site || typeof enabled !== "boolean") return { error: "无法识别当前网站。" };
+  await init();
+  const script = scriptForSite(site);
+  if (enabled && !site.adapter) {
+    if (!await browser.permissions.contains({ origins: [site.pattern] })) {
+      return { error: "请先允许轻译访问这个网站。" };
+    }
+    const existing = await browser.scripting.getRegisteredContentScripts({ ids: [script.id] });
+    if (!existing.length) await browser.scripting.registerContentScripts([script]);
+  }
+  await browser.storage.local.set({ [site.key]: enabled });
+  settings[site.key] = enabled;
+  if (!enabled) {
+    stopDisabledRequests();
+    if (!site.adapter) {
+      await browser.scripting.unregisterContentScripts({ ids: [script.id] }).catch(() => {});
+    }
+    return {};
+  }
+
+  return { reload: !site.adapter && !await activateTab(site, tabId) };
+}
+
+browser.runtime.onInstalled.addListener(() => {
+  queueSiteUpdate(async () => {
+    await init();
+    const existing = new Set((await browser.scripting.getRegisteredContentScripts()).map(({ id }) => id));
+    const scripts = [];
+    for (const [key, value] of Object.entries(settings)) {
+      if (value !== true || !key.startsWith(SITE_SETTING_PREFIX)) continue;
+      const site = siteForURL(key.slice(SITE_SETTING_PREFIX.length));
+      if (!site || site.adapter || !await browser.permissions.contains({ origins: [site.pattern] })) continue;
+      const script = scriptForSite(site);
+      if (!existing.has(script.id)) scripts.push(script);
+    }
+    if (scripts.length) await browser.scripting.registerContentScripts(scripts);
+  }).catch(() => {});
+});
 
 browser.runtime.onMessage.addListener((message, sender, reply) => {
   let result;
-  if (message?.type === "translate" && isSupportedPage(sender.url || sender.tab?.url)) {
-    result = handleTranslation(message.source);
+  if (message?.type === "translate") {
+    const site = siteForURL(sender.url || sender.tab?.url);
+    if (site) result = handleTranslation(message.source, site);
   } else if (sender.url === browser.runtime.getURL("popup.html")) {
     if (message?.type === "models") result = listModels(message.endpoint);
     if (message?.type === "status") result = Promise.resolve({ error: failure?.error });
+    if (message?.type === "set-site-enabled") result = queueSiteUpdate(() => setSiteEnabled(message));
   }
   if (!result) return;
   result.then(reply, () => reply({ error: "扩展暂时无法读取设置。" }));

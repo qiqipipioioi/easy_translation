@@ -5,8 +5,13 @@ const model = document.querySelector("#model");
 const discover = document.querySelector("#discover");
 const save = form.querySelector(".save");
 const status = document.querySelector("#status");
+const siteEnabled = document.querySelector("#site-enabled");
+const siteDomain = document.querySelector("#site-domain");
 let stored;
 let modelsEndpoint;
+let site;
+let siteTab;
+let siteAccessGranted = false;
 
 function show(message, error = false) {
   status.textContent = message;
@@ -33,6 +38,49 @@ async function openSettings() {
 }
 
 const loaded = openSettings().catch(() => show("无法读取扩展设置。请重新打开弹窗。", true));
+
+async function openSite() {
+  [siteTab] = await browser.tabs.query({ active: true, currentWindow: true });
+  site = siteForURL(siteTab?.url);
+  if (!site || !Number.isInteger(siteTab?.id)) {
+    siteDomain.textContent = "请在网页标签页中打开轻译";
+    return;
+  }
+  const values = await browser.storage.local.get(site.key);
+  const enabledHere = siteIsEnabled(site, values[site.key]);
+  siteAccessGranted = Boolean(site.adapter) || await browser.permissions.contains({ origins: [site.pattern] });
+  siteDomain.textContent = site.hostname;
+  siteEnabled.checked = enabledHere && siteAccessGranted;
+  siteEnabled.disabled = false;
+}
+
+openSite().catch(() => { siteDomain.textContent = "无法读取当前网站，请重新打开弹窗"; });
+
+siteEnabled.addEventListener("change", async () => {
+  const allow = siteEnabled.checked;
+  siteEnabled.disabled = true;
+  try {
+    // Invoke the permission prompt during the switch's user gesture.
+    if (allow && !siteAccessGranted) {
+      siteAccessGranted = await browser.permissions.request({ origins: [site.pattern] });
+      if (!siteAccessGranted) throw new Error("Safari 未授予当前网站访问权限。");
+    }
+    const result = await browser.runtime.sendMessage({
+      type: "set-site-enabled", origin: site.origin, tabId: siteTab.id, enabled: allow,
+    });
+    if (!result || result.error) throw new Error(result?.error || "无法保存网站设置。");
+    if (!allow) show("已关闭当前网站翻译。");
+    else if (result.reload) show("已开启当前网站翻译，刷新网页后生效。");
+    else if (stored && !stored.enabled) show("已允许当前网站。打开自动翻译总开关后生效。");
+    else if (stored && !stored.model) show("已允许当前网站。选择本地模型后生效。");
+    else show("已开启当前网站翻译。");
+  } catch (error) {
+    siteEnabled.checked = !allow;
+    show(error.message, true);
+  } finally {
+    siteEnabled.disabled = false;
+  }
+});
 
 endpoint.addEventListener("input", () => {
   if (endpoint.value.trim().replace(/\/$/, "") !== modelsEndpoint) {
@@ -88,7 +136,7 @@ form.addEventListener("submit", async (event) => {
     const config = { enabled: enabled.checked, endpoint: url, model: model.value };
     await browser.storage.local.set({ config });
     stored = config;
-    show(config.enabled ? "已保存。在 X 或 Reddit 中授权访问后开始翻译。" : "已保存。自动翻译已暂停。");
+    show(config.enabled ? "已保存。在已开启翻译的网站上生效。" : "已保存。自动翻译已暂停。");
   } catch (error) {
     show(error.message, true);
   }

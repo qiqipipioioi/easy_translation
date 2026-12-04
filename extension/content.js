@@ -1,4 +1,8 @@
 (() => {
+  const site = siteForURL(location.href);
+  if (!site || globalThis.qingyiContentStarted) return;
+  globalThis.qingyiContentStarted = true;
+
   const REDDIT_PROSE = [
     'shreddit-post [slot="text-body"]',
     'shreddit-post shreddit-post-text-body',
@@ -10,18 +14,22 @@
   const REDDIT_TITLE_SLOT = 'shreddit-post > [slot="title"]';
   const CONTENT_LANGUAGE = '[slot="title"], [slot="text-body"], [slot="comment"], [data-testid="twitterArticleRichTextView"]';
 
-  const selector = location.hostname.endsWith("x.com")
-    ? '[data-testid="tweetText"], [data-testid="twitter-article-title"], [data-testid="twitterArticleRichTextView"] [data-block="true"]'
-    : [
-        `${REDDIT_TITLE_SLOT} ${REDDIT_TITLE_TEXT}`,
-        `${REDDIT_TITLE_SLOT}:not(:has(${REDDIT_TITLE_TEXT}))`,
-        `shreddit-post ${REDDIT_TITLE_TEXT}[id^="post-title-"]`,
-        '.thing.link a.title',
-        ...REDDIT_PROSE,
-      ].join(", ");
+  const selectors = {
+    x: '[data-testid="tweetText"], [data-testid="twitter-article-title"], [data-testid="twitterArticleRichTextView"] [data-block="true"]',
+    reddit: [
+      `${REDDIT_TITLE_SLOT} ${REDDIT_TITLE_TEXT}`,
+      `${REDDIT_TITLE_SLOT}:not(:has(${REDDIT_TITLE_TEXT}))`,
+      `shreddit-post ${REDDIT_TITLE_TEXT}[id^="post-title-"]`,
+      '.thing.link a.title',
+      ...REDDIT_PROSE,
+    ].join(", "),
+  };
+  const selector = selectors[site.adapter] ?? "h1, h2, h3, h4, p, li:not(:has(p, li))";
   const SOURCE = "data-dieyi-source";
   const OUTPUT = "data-dieyi-translation";
   const IGNORE = `[${OUTPUT}], [contenteditable]:not([contenteditable="false"]), script, style, pre, button`;
+  const ignoreSource = site.adapter ? IGNORE
+    : `${IGNORE}, nav, aside, footer, form, dialog, [role="navigation"], [role="menu"], [aria-hidden="true"]`;
   const DWELL = 250;
   const PAGE_CACHE_LIMIT = 1024;
 
@@ -37,6 +45,7 @@
   let working = false;
   let running = false;
   let config;
+  let stored = {};
 
   const intersections = new IntersectionObserver((entries) => {
     for (const { target, isIntersecting, intersectionRect } of entries) {
@@ -57,7 +66,7 @@
   }, { threshold: [0, 0.01] });
 
   function register(element) {
-    if (states.has(element) || element.closest(IGNORE) || element.parentElement?.closest(selector)) return;
+    if (states.has(element) || element.closest(ignoreSource) || element.parentElement?.closest(selector)) return;
     element.setAttribute(SOURCE, "");
     states.set(element, { dirty: true, source: "", done: false, remaining: "", translated: [] });
     intersections.observe(element);
@@ -127,7 +136,7 @@
   function original(element) {
     const walker = document.createTreeWalker(element, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
       acceptNode(node) {
-        return node.nodeType === 1 && node.matches(`${IGNORE}, [hidden]`)
+        return node.nodeType === 1 && node.matches(`${ignoreSource}, [hidden]`)
           ? NodeFilter.FILTER_REJECT
           : NodeFilter.FILTER_ACCEPT;
       },
@@ -235,7 +244,8 @@
     const parent = element.parentElement;
     // Compact Reddit titles are already inside the wrapper assigned to the title slot.
     const inTitleWrapper = parent?.closest(REDDIT_TITLE_SLOT) && !element.assignedSlot;
-    if ((element.hasAttribute("slot") && !inTitleWrapper) || parent?.localName === "slot") {
+    if ((element.hasAttribute("slot") && !inTitleWrapper) ||
+        parent?.localName === "slot" || (!site.adapter && element.localName === "li")) {
       element.append(output);
     } else {
       const anchor = element.matches(".thing.link a.title") ? element.closest("p.title") || element : element;
@@ -322,9 +332,11 @@
     schedule();
   }
 
-  function setConfig(value) {
-    const next = readConfig(value);
-    if (config && config.enabled === next.enabled && config.model === next.model && config.endpoint === next.endpoint) {
+  function applySettings() {
+    const next = readConfig(stored.config);
+    const shouldRun = next.enabled && localModel(next.model) && siteIsEnabled(site, stored[site.key]);
+    if (config && running === shouldRun && config.enabled === next.enabled &&
+        config.model === next.model && config.endpoint === next.endpoint) {
       retryAt = 0;
       schedule();
       return;
@@ -347,7 +359,7 @@
       document.querySelectorAll(`[${SOURCE}]`).forEach((element) => element.removeAttribute(SOURCE));
       document.querySelectorAll(`[${OUTPUT}]`).forEach((element) => element.remove());
     }
-    if (!config.enabled || !localModel(config.model)) return;
+    if (!shouldRun) return;
     running = true;
     retryAt = 0;
     document.querySelectorAll(selector).forEach(register);
@@ -367,9 +379,17 @@
   });
 
   browser.storage.onChanged.addListener((changes, area) => {
-    if (area === "local" && changes.config) setConfig(changes.config.newValue);
+    if (area !== "local" || (!changes.config && !changes[site.key])) return;
+    if (changes.config) stored.config = changes.config.newValue;
+    if (changes[site.key]) stored[site.key] = changes[site.key].newValue;
+    if (config) applySettings();
   });
-  browser.storage.local.get("config").then(({ config: stored }) => {
-    if (!config) setConfig(stored);
+  browser.storage.local.get(["config", site.key]).then((initial) => {
+    stored = { ...initial, ...stored };
+    applySettings();
   }).catch(() => {});
+
+  browser.runtime.onMessage.addListener((message, _sender, reply) => {
+    if (message?.type === "content-ready") reply(true);
+  });
 })();
